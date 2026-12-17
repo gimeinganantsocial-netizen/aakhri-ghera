@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="hi-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Aakhri Ghera</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#3f5b43;font-family:system-ui,sans-serif;touch-action:none;user-select:none}
+canvas{display:block}
+#hud{position:fixed;top:calc(8px + env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:space-between;color:#fff6dc;font-weight:700;text-shadow:0 1px 3px #000}
+#fire{position:fixed;right:24px;bottom:calc(32px + env(safe-area-inset-bottom));width:92px;height:92px;border-radius:50%;border:4px solid #fff6dc;background:#c4482b;color:#fff;font-size:20px;font-weight:800}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;background:#1f2f26ee;color:#fff6dc}
+#menu h1{margin:0;font-size:44px;color:#f2b134}
+#menu button{font-size:20px;font-weight:800;padding:14px 40px;border:0;border-radius:10px;background:#f2b134;color:#1f2f26}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><span id="hp"></span><span id="left"></span></div>
+<button id="fire">Fire</button>
+<div id="menu">
+  <h1 id="title">Aakhri Ghera</h1>
+  <p id="msg">Left side par ungli ghumakar chalo. Fire dabakar paas wale dushman par goli maro. Ghere ke andar raho.</p>
+  <button id="start">Khelo</button>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('c'),g=cv.getContext('2d');
+const MAP=1600;
+let W,H,me,units,shots,packs,zone,run=false,firing=false,stick=null,keys={},last=0;
+function size(){W=cv.width=innerWidth;H=cv.height=innerHeight}
+addEventListener('resize',size);size();
+const rnd=(a,b)=>a+Math.random()*(b-a);
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function unit(x,y,bot){return{x,y,bot,hp:100,cool:rnd(0,1),a:0,tx:x,ty:y}}
+function start(){
+  me=unit(MAP/2,MAP/2,false);
+  units=[me];
+  for(let i=0;i<9;i++){const a=i/9*6.283;units.push(unit(MAP/2+Math.cos(a)*600,MAP/2+Math.sin(a)*600,true))}
+  shots=[];
+  packs=Array.from({length:8},()=>({x:rnd(300,1300),y:rnd(300,1300)}));
+  zone={x:MAP/2,y:MAP/2,r:900};
+  firing=false;stick=null;run=true;$('menu').style.display='none';
+}
+function move(u,dx,dy,s){u.x=Math.max(20,Math.min(MAP-20,u.x+dx*s));u.y=Math.max(20,Math.min(MAP-20,u.y+dy*s))}
+function nearest(u){let best=null,d=1e9;for(const o of units)if(o!==u&&dist(u,o)<d){d=dist(u,o);best=o}return[best,d]}
+function shoot(u,a,dmg){shots.push({x:u.x,y:u.y,vx:Math.cos(a)*520,vy:Math.sin(a)*520,life:.7,by:u,dmg})}
+function update(dt){
+  zone.r=Math.max(120,zone.r-14*dt);
+  let dx=0,dy=0;
+  if(stick){dx=(stick.x-stick.ox)/50;dy=(stick.y-stick.oy)/50}
+  dx+=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0);
+  dy+=(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0);
+  const m=Math.hypot(dx,dy);
+  if(m>1){dx/=m;dy/=m}
+  if(m>.05)me.a=Math.atan2(dy,dx);
+  move(me,dx,dy,190*dt);
+  for(const u of units){
+    u.cool-=dt;
+    const[o,d]=nearest(u);
+    if(u.bot){
+      if(dist(u,zone)>zone.r-60){u.tx=zone.x;u.ty=zone.y}
+      else if(Math.random()<dt*.6){u.tx=u.x+rnd(-200,200);u.ty=u.y+rnd(-200,200)}
+      const a=Math.atan2(u.ty-u.y,u.tx-u.x);
+      if(Math.hypot(u.tx-u.x,u.ty-u.y)>10)move(u,Math.cos(a),Math.sin(a),100*dt);
+      if(o&&d<300){u.a=Math.atan2(o.y-u.y,o.x-u.x);if(u.cool<=0){shoot(u,u.a+rnd(-.2,.2),9);u.cool=1}}
+    }else if((firing||keys[' '])&&u.cool<=0){
+      if(o&&d<360)u.a=Math.atan2(o.y-u.y,o.x-u.x);
+      shoot(u,u.a,20);u.cool=.3;
+    }
+    if(dist(u,zone)>zone.r)u.hp-=8*dt;
+  }
+  for(const s of shots){
+    s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt;
+    for(const u of units)if(s.life>0&&u!==s.by&&dist(s,u)<18){u.hp-=s.dmg;s.life=0}
+  }
+  shots=shots.filter(s=>s.life>0);
+  packs=packs.filter(p=>{if(me.hp<100&&dist(p,me)<28){me.hp=Math.min(100,me.hp+40);return false}return true});
+  units=units.filter(u=>u.hp>0);
+  if(me.hp<=0)end('Game over',`Aapka number #${units.length+1} raha.`);
+  else if(units.length===1)end('Jeet gaye!','Aap ghere mein aakhri khiladi hain.');
+}
+function end(t,m){run=false;$('title').textContent=t;$('msg').textContent=m;$('start').textContent='Phir se khelo';$('menu').style.display='flex'}
+function circle(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,6.283);g.fill()}
+function draw(){
+  g.fillStyle='#2c3d33';g.fillRect(0,0,W,H);
+  g.save();g.translate(W/2-me.x,H/2-me.y);
+  g.fillStyle='#6f8f4e';g.fillRect(0,0,MAP,MAP);
+  g.strokeStyle='#64824655';g.lineWidth=2;
+  for(let i=0;i<=MAP;i+=100){g.beginPath();g.moveTo(i,0);g.lineTo(i,MAP);g.moveTo(0,i);g.lineTo(MAP,i);g.stroke()}
+  for(const p of packs){g.fillStyle='#fff6dc';g.fillRect(p.x-11,p.y-11,22,22);g.fillStyle='#c4482b';g.fillRect(p.x-3,p.y-8,6,16);g.fillRect(p.x-8,p.y-3,16,6)}
+  for(const s of shots)circle(s.x,s.y,4,'#ffe27a');
+  for(const u of units){
+    g.strokeStyle='#222';g.lineWidth=7;g.beginPath();g.moveTo(u.x,u.y);g.lineTo(u.x+Math.cos(u.a)*26,u.y+Math.sin(u.a)*26);g.stroke();
+    circle(u.x,u.y,16,u.bot?'#c4482b':'#f2b134');
+    g.fillStyle='#fff';g.fillRect(u.x-18,u.y-28,u.hp*.36,4);
+  }
+  g.strokeStyle='#7fd6ff';g.lineWidth=6;g.beginPath();g.arc(zone.x,zone.y,zone.r,0,6.283);g.stroke();
+  g.restore();
+  if(stick){circle(stick.ox,stick.oy,50,'#fff3');circle(stick.ox+Math.max(-50,Math.min(50,stick.x-stick.ox)),stick.oy+Math.max(-50,Math.min(50,stick.y-stick.oy)),22,'#fff9')}
+  $('hp').textContent='Health '+Math.max(0,Math.ceil(me.hp));
+  $('left').textContent='Bache '+units.length;
+}
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(run)update(dt);if(me)draw();requestAnimationFrame(loop)}
+cv.onpointerdown=e=>{if(!stick&&e.clientX<W*.65)stick={id:e.pointerId,ox:e.clientX,oy:e.clientY,x:e.clientX,y:e.clientY}};
+addEventListener('pointermove',e=>{if(stick&&e.pointerId===stick.id){stick.x=e.clientX;stick.y=e.clientY}});
+const lift=e=>{if(stick&&e.pointerId===stick.id)stick=null};
+addEventListener('pointerup',lift);addEventListener('pointercancel',lift);
+$('fire').onpointerdown=()=>firing=true;
+['pointerup','pointercancel','pointerleave'].forEach(n=>$('fire').addEventListener(n,()=>firing=false));
+addEventListener('keydown',e=>keys[e.key]=true);
+addEventListener('keyup',e=>keys[e.key]=false);
+$('start').onclick=start;
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
